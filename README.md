@@ -18,7 +18,7 @@ SOFTWARE_UPDATE_CENTER_PREVIEW=1 /usr/bin/python3 app.py
 
 | Ubuntu 22.04 amd64 | 发布者 / DEB 包名 | 官方渠道与更新方式 |
 | --- | --- | --- |
-| ChatGPT | OpenAI / `chatgpt` | 卡片显示 Linux 预览及官方入口。Ubuntu 支持版本为 24.04 和 26.04，官方 DEB 在支持平台配置签名 APT 源。[OpenAI Linux 安装指南](https://learn.chatgpt.com/docs/linux/linux-app) |
+| ChatGPT | OpenAI / `chatgpt` | OpenAI 官方支持 Ubuntu 24.04 和 26.04。Ubuntu 22.04 上已安装 ChatGPT 且配置了 OpenAI 签名源时，仍可检查和审查 APT 更新，界面会提示系统支持范围。[OpenAI Linux 安装指南](https://learn.chatgpt.com/docs/linux/linux-app) |
 | Claude Desktop | Anthropic / `claude-desktop` | 使用 Anthropic 签名 APT 源安装和更新。[系统要求、软件源及指纹](https://support.claude.com/en/articles/10065433-install-claude-desktop) |
 | Visual Studio Code | Microsoft / `code` | 使用 Microsoft 签名 APT 源安装和更新。[软件源说明](https://code.visualstudio.com/docs/setup/linux) · [签名指纹](https://learn.microsoft.com/en-us/linux/packages) |
 | Google Chrome | Google / `google-chrome-stable` | 使用 Google 签名 APT 源安装和更新。Chrome 安装器管理 `google-chrome.sources`。常见的新旧官方源重复配置可在卡片里审查并修复。授权后保留已验证的新源，旧文件会备份并停用。[系统要求](https://support.google.com/chrome/answer/95346) · [签名指纹](https://www.google.com/linuxrepositories/) |

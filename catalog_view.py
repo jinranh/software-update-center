@@ -235,10 +235,8 @@ class CatalogView(Gtk.Box):
         channel = row.get('channel')
         installed = row.get('installed', '')
         if channel == 'unavailable':
-            distro, version, _ = self.state['system']
-            system = f'{distro.capitalize()} {version}'
-            status = (f'已安装 {installed} · {system} 暂无官方更新' if installed
-                      else f'{system} 暂无官方版本')
+            notice = self.support_notice(app)
+            status = f'已安装 {installed} · {notice}' if installed else notice
             body.pack_start(label(status, 'catalog-meta'), False, False, 0)
         elif channel == 'deb':
             status = '已安装 · 更新由厂商提供' if installed else '通过官网安装'
@@ -246,6 +244,8 @@ class CatalogView(Gtk.Box):
         elif channel == 'apt':
             status, style = self.version_status(app, row)
             body.pack_start(label(status, style), False, False, 0)
+            if notice := self.support_notice(app):
+                body.pack_start(label(notice, 'catalog-meta'), False, False, 0)
 
         bar = Gtk.Box(spacing=6, valign=Gtk.Align.CENTER)
         card.pack_end(bar, False, False, 0)
@@ -276,6 +276,12 @@ class CatalogView(Gtk.Box):
         elif channel == 'deb' and not installed:
             bar.pack_start(Gtk.LinkButton.new_with_label(app.website, '官方下载'), False, False, 0)
         return card
+
+    def support_notice(self, app):
+        distro, version, arch = self.state['system']
+        if app.channel(distro, version, arch) == 'unavailable':
+            return f'{distro.capitalize()} {version} 不在厂商支持范围'
+        return ''
 
     def version_status(self, app, row):
         installed = row.get('installed')
@@ -311,7 +317,8 @@ class CatalogView(Gtk.Box):
         dialog = Gtk.Dialog(title=app.name, transient_for=self.window, modal=True)
         dialog.set_default_size(630, -1)
         dialog.add_button('关闭', Gtk.ResponseType.CLOSE)
-        if (row.get('checked') and not row.get('official') and row.get('installed') == row.get('version')
+        if (not app.apt_upgrade_versions and row.get('checked')
+                and not row.get('official') and row.get('installed') == row.get('version')
                 and not row.get('error') and not row.get('held')):
             dialog.add_button('安装官方版', Gtk.ResponseType.APPLY)
         area = dialog.get_content_area()
@@ -329,7 +336,9 @@ class CatalogView(Gtk.Box):
         if app.repo:
             description.extend((f'仓库  {row.get("uri") or app.repo.uri}',
                                 f'套件 / 组件  {app.repo.suite} / {app.repo.component}',
-                                f'密钥地址  {app.repo.key_url}', f'主密钥指纹  {app.repo.fingerprint}'))
+                                f'主密钥指纹  {app.repo.fingerprint}'))
+            if app.repo.key_url:
+                description.append(f'密钥地址  {app.repo.key_url}')
             if row.get('signed_by'):
                 description.append(f'本机 Signed-By  {row["signed_by"]}')
         error = row.get('error') or row.get('check_error')
@@ -425,6 +434,8 @@ class CatalogView(Gtk.Box):
         header = f'{app.publisher} · {app.package}  {previous or "未安装"} → {plan["version"]}\n{plan["source"]}'
         if previous and not row.get('official'):
             header += '\n本机同名包的原发布者未核验。继续将使用已核验的官方包替换。'
+        if notice := self.support_notice(app):
+            header += '\n' + notice
         if backend.PREVIEW:
             header += '\n只读预览。'
         archives = '\n\n'.join(

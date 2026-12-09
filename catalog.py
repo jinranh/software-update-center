@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 @dataclass(frozen=True)
 class Repository:
     uri: str
-    key_url: str
+    key_url: str | None
     fingerprint: str
     aliases: tuple[str, ...] = ()
     suite: str = 'stable'
@@ -46,6 +46,7 @@ class Product:
     repo: Repository | None = None
     update: str = '通过厂商签名的 APT 软件源更新。'
     appstream_id: str | None = None
+    apt_upgrade_versions: tuple[str, ...] = ()
 
     def channel(self, distro, version, arch):
         if distro != 'ubuntu' or arch not in self.architectures:
@@ -54,7 +55,12 @@ class Product:
         minimum = tuple(map(int, self.ubuntu_min.split('.')))
         if actual < minimum or (self.ubuntu_versions and version not in self.ubuntu_versions):
             return 'unavailable'
-        return 'apt' if self.repo else 'deb'
+        return 'apt' if self.repo and not self.apt_upgrade_versions else 'deb'
+
+    def can_use_apt(self, distro, version, arch, installed):
+        return self.channel(distro, version, arch) == 'apt' or (
+            bool(installed) and distro == 'ubuntu' and arch in self.architectures
+            and version in self.apt_upgrade_versions)
 
 
 def system():
@@ -70,11 +76,15 @@ APPS = {app.id: app for app in (
         ('chat gpt', '聊天助手', 'codex'), 'chatgpt.desktop', 'system-search',
         'OpenAI 的 ChatGPT Linux 桌面预览。',
         'https://learn.chatgpt.com/docs/linux/linux-app',
-        (('Linux 支持、下载与更新', 'https://learn.chatgpt.com/docs/linux/linux-app'),),
+        (('Linux 支持、下载与更新', 'https://learn.chatgpt.com/docs/linux/linux-app'),
+         ('OpenAI 发布的签名指纹', 'https://persistent.oaistatic.com/codex-app-prod/linux/install-arch.sh')),
         'Ubuntu 24.04 LTS 或 26.04 LTS（amd64 / arm64）。',
         ('amd64', 'arm64'), '24.04', ('24.04', '26.04'),
-        update='从 OpenAI 下载官方 DEB。厂商安装包会配置签名软件源，随后通过系统 APT 更新。',
-        appstream_id='com.openai.chatgpt'),
+        repo=Repository('https://persistent.oaistatic.com/codex-app-prod/linux/deb', None,
+                        '3BFA0E4AE8B8CC16A2D9BA684A3B4A566C4660E4',
+                        source_file='chatgpt.sources'),
+        update='从 OpenAI 下载官方 DEB。已安装且配置了 OpenAI 签名源时，可在此检查和更新。',
+        appstream_id='com.openai.chatgpt', apt_upgrade_versions=('22.04', '24.04', '26.04')),
     Product(
         'claude', 'Claude Desktop', 'Anthropic', 'claude-desktop',
         ('claude', '克劳德'), 'com.anthropic.Claude.desktop', 'system-search',

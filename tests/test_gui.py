@@ -86,8 +86,33 @@ class WindowTests(unittest.TestCase):
             if isinstance(widget, Gtk.Container):
                 stack.extend(widget.get_children())
         self.assertIn('OpenAI', labels)
-        self.assertIn('已安装 26.1117.41037 · Ubuntu 22.04 暂无官方更新', labels)
+        self.assertIn('已安装 26.1117.41037 · Ubuntu 22.04 不在厂商支持范围', labels)
         self.assertEqual(set(buttons), {'详情'})
+        window.destroy()
+
+    def test_chatgpt_on_jammy_shows_update_and_separate_support_notice(self):
+        window = app.Window()
+        view = window.catalog
+        view.search.set_text('ChatGPT')
+        view.loaded({'system': ('ubuntu', '22.04', 'amd64'), 'apps': {'chatgpt': {
+            'channel': 'apt', 'installed': '1', 'uri': 'https://persistent.oaistatic.com/codex-app-prod/linux/deb',
+        }}}, {})
+        view.check_result('chatgpt', dict(installed='1', version='2', newest='2', official=False, held=False))
+        labels = set()
+        buttons = set()
+        stack = [view.cards]
+        while stack:
+            widget = stack.pop()
+            if isinstance(widget, Gtk.Label):
+                labels.add(widget.get_text())
+            if isinstance(widget, Gtk.Button):
+                buttons.add(widget.get_label())
+            if isinstance(widget, Gtk.Container):
+                stack.extend(widget.get_children())
+        self.assertIn('有更新 · 2', labels)
+        self.assertIn('Ubuntu 22.04 不在厂商支持范围', labels)
+        self.assertIn('更新', buttons)
+        self.assertTrue(window.row_actions)
         window.destroy()
 
     def test_installed_catalog_card_has_clear_version_states_in_preview(self):

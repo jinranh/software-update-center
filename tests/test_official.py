@@ -1,6 +1,7 @@
 import tempfile
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 import catalog
 import official_apt
@@ -33,6 +34,32 @@ class CatalogTests(unittest.TestCase):
 
 
 class SourceTests(unittest.TestCase):
+    def test_chatgpt_update_requires_installed_package_and_enabled_source(self):
+        jammy = ('ubuntu', '22.04', 'amd64')
+        product = catalog.APPS['chatgpt']
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch('catalog.system', return_value=jammy), \
+                patch('official_apt.apt.Cache', side_effect=SystemError):
+            source = Path(tmp) / 'chatgpt.sources'
+            source.write_text('Types: deb\nURIs: https://persistent.oaistatic.com/codex-app-prod/linux/deb\n'
+                              'Suites: stable\nComponents: main\nArchitectures: amd64\n'
+                              'Signed-By: /usr/share/keyrings/chatgpt-archive-keyring.gpg\n')
+            with patch('official_apt.source_paths', return_value=[source]), \
+                    patch('official_apt.local_version', return_value=''):
+                self.assertEqual(official_apt.status()['apps'][product.id]['channel'], 'unavailable')
+                with self.assertRaises(RuntimeError):
+                    official_apt.platform_arch(product)
+            with patch('official_apt.local_version', side_effect=lambda name: '1' if name == 'chatgpt' else ''):
+                with patch('official_apt.source_paths', return_value=[source]):
+                    row = official_apt.status()['apps'][product.id]
+                    self.assertEqual(row['channel'], 'apt')
+                    self.assertEqual(row['uri'], 'https://persistent.oaistatic.com/codex-app-prod/linux/deb')
+                    self.assertEqual(official_apt.platform_arch(product), 'amd64')
+                with patch('official_apt.source_paths', return_value=[]):
+                    self.assertEqual(official_apt.status()['apps'][product.id]['channel'], 'unavailable')
+                    with self.assertRaisesRegex(RuntimeError, '厂商源尚未启用'):
+                        official_apt.main(['plan', product.id])
+
     def test_duplicate_and_unsigned_source_rejected(self):
         repo = catalog.APPS['vscode'].repo
         with tempfile.TemporaryDirectory() as tmp:

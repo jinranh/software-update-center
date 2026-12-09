@@ -44,7 +44,7 @@ APT_SECURITY = ['-o', 'Acquire::AllowInsecureRepositories=false',
                 '-o', 'Acquire::Retries=1', '-o', 'Acquire::http::Timeout=20',
                 '-o', 'Acquire::https::Timeout=20']
 APT_BASE = ['/usr/bin/apt-get', '-c', str(backend.ROOT / 'check.conf'), *APT_SECURITY]
-INSTALL = ['--no-remove', '--no-install-recommends', '--reinstall']
+INSTALL = ['--no-remove', '--no-install-recommends']
 
 
 @dataclass
@@ -288,6 +288,8 @@ class Session:
             self.key_path = scratch / ('vendor' + configured_key.suffix)
             shutil.copyfile(configured_key, self.key_path)
         else:
+            if not self.repo.key_url:
+                raise RuntimeError('厂商源尚未启用，请从厂商官网核对安装和更新方式。')
             self.key_path = scratch / 'vendor.asc'
             with urlopen(self.repo.key_url, timeout=20) as response:
                 key = response.read(1024 * 1024 + 1)
@@ -325,6 +327,10 @@ class Session:
     def commands(self):
         return [*APT_BASE, *apt_options(self.settings), '-o', 'DPkg::Lock::Timeout=180']
 
+    def install_command(self, spec):
+        mode = '--only-upgrade' if self.app.apt_upgrade_versions else '--reinstall'
+        return [*self.commands(), *INSTALL, mode, 'install', spec]
+
     def candidate(self, cache):
         package, target = vendor_candidate(cache, self.app, self.uri, self.vendor_indexes)
         if target.architecture != self.arch:
@@ -354,8 +360,10 @@ class Session:
             package, target, previous = self.candidate(cache)
             if package._pkg.selected_state == apt_pkg.SELSTATE_HOLD:
                 raise RuntimeError(f'{self.app.package} 已锁定版本。')
+            if self.app.apt_upgrade_versions and (not previous or target.version == previous):
+                raise RuntimeError('当前没有已安装且可更新的版本。')
             spec = f'{self.app.package}:{self.arch}={target.version}'
-            command = [*self.commands(), *INSTALL, 'install', spec]
+            command = self.install_command(spec)
             simulation = backend.run([*command, '--simulate'])
             backend.validate_plan(simulation)
             changes = changes_from_simulation(simulation)
@@ -415,7 +423,7 @@ class Session:
 
 def platform_arch(app):
     system = catalog.system()
-    if app.channel(*system) != 'apt':
+    if not app.can_use_apt(*system, installed=local_version(app.package) if app.apt_upgrade_versions else ''):
         raise RuntimeError(f'当前系统没有启用此应用的厂商 APT 渠道。厂商要求：{app.support}')
     return system[2]
 
@@ -479,11 +487,12 @@ def status():
         row = dict(channel=app.channel(*system), installed=installed, version='',
                    official=official_installation(app, installed), error='', uri='')
         output[app.id] = row
-        if row['channel'] != 'apt':
+        if not app.can_use_apt(*system, installed=installed):
             continue
         try:
             source = configured_source(app.repo, paths, system[2])
             if source:
+                row['channel'] = 'apt'
                 row['uri'] = source.uris[0]
                 row['signed_by'] = ('内嵌公钥' if source.key.startswith('-----BEGIN') else source.key)
                 if cache is not None:
@@ -500,6 +509,7 @@ def status():
                         if app.package in cache and '同名' in str(error):
                             row['error'] = str(error)
         except RuntimeError as error:
+            row['channel'] = 'apt'
             row['error'] = str(error)
             if app.id == 'chrome' and '重复厂商软件源' in row['error']:
                 try:
@@ -581,7 +591,7 @@ def execute(session, expected, runner):
     plan = session.plan()
     if plan_digest(plan) != expected:
         raise RuntimeError('APT 候选包、下载来源或依赖已变化。请返回窗口重新审查。')
-    command = [*session.commands(), *INSTALL, 'install', plan['spec']]
+    command = session.install_command(plan['spec'])
     apply_reviewed(session, plan, runner, command, session.plan)
     if local_version(session.app.package) != plan['version']:
         raise RuntimeError('dpkg 未报告所选版本已安装。')
@@ -667,6 +677,8 @@ def repair_chrome(app, scratch, arch, expected=None):
 def root_command(operation, app, expected, runner):
     if os.geteuid() != 0:
         raise RuntimeError('需要本机管理员授权。')
+    if operation == 'enable' and app.apt_upgrade_versions:
+        raise RuntimeError('此应用使用厂商安装包配置的签名源。')
     arch = platform_arch(app)
     LOCK.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
     with LOCK.open('a') as lock, workdir() as scratch:
