@@ -634,7 +634,7 @@ def apply_reviewed(session, plan, runner, command, review):
                 shutil.copyfileobj(stream, target)
     if review() != plan:
         raise RuntimeError('下载期间 APT 计划已变化。请返回窗口重新审查。')
-    install_approved_archives(session.archives, plan['archives'], runner, command)
+    install_approved_archives(session.archives, plan['archives'], runner, [*command, '--no-download'])
 
 
 def install_approved_archives(directory, archives, runner, command):
@@ -642,7 +642,7 @@ def install_approved_archives(directory, archives, runner, command):
     approved.write_text(json.dumps(archives))
     hook = shlex.join(['/usr/bin/python3', '-Es', str(backend.ROOT / 'official_apt.py'),
                        'verify-dpkg', str(approved)])
-    outcome = runner([*command, '--no-download', '-o', f'DPkg::Pre-Install-Pkgs::={hook}',
+    outcome = runner([*command, '-o', f'DPkg::Pre-Install-Pkgs::={hook}',
                       '-o', 'DPkg::Tools::Options::/usr/bin/python3::Version=3'])
     if outcome.code:
         changed = next((line for line in outcome.output.splitlines() if line.startswith('APT 锁内')), '')

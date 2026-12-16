@@ -17,8 +17,11 @@ PACKAGE = 'bytedance-feishu-stable'
 DOWNLOAD_DIR = Path('.config/LarkShell/update/update_downloading')
 DOWNLOAD_NAME = re.compile(r'(?P<checksum>[0-9a-f]{32})-[0-9a-f]{32}(?:-[a-zA-Z0-9_-]+)?\.deb')
 ARCHIVE_NAME = 'feishu-update.deb'
+# APT must acquire the staged local file for its dpkg hook to see the file path.
 INSTALL = ['/usr/bin/apt-get', '-o', 'DPkg::Lock::Timeout=180', '--no-remove',
-           '--no-install-recommends', '--only-upgrade']
+           '--no-install-recommends', '--only-upgrade',
+           '-o', 'Dir::Etc::sourcelist=/dev/null', '-o', 'Dir::Etc::sourceparts=-',
+           '-o', 'Dir::Cache::pkgcache=', '-o', 'Dir::Cache::srcpkgcache=']
 
 
 def installed_package():
