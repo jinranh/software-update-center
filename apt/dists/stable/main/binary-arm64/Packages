@@ -74,3 +74,22 @@ Description: Find, install and update desktop applications
  updates in one place. Preview dependencies before applying changes.
  Optional desktop reminders use a systemd user timer.
 
+Package: software-update-center
+Architecture: all
+Version: 0.5.0
+Priority: optional
+Section: admin
+Maintainer: jinranh <92495065+jinranh@users.noreply.github.com>
+Depends: apt, sudo, gpg, ca-certificates, appstream, python3 (>= 3.10), python3-apt, python3-gi, gir1.2-gtk-3.0, gnome-terminal, libnotify-bin
+Filename: pool/main/s/software-update-center/software-update-center_0.5.0_all.deb
+Size: 40632
+MD5sum: 6a2d5249f154606a7cc04faa8aa0d0b5
+SHA1: fe8bd12485495a04f56fc392189befd6b2e03d64
+SHA256: 96ce1b45e9fa08a49aaeaa63097ef0c8d3eb19ac308dac72ab3432806cb32a22
+SHA512: ba932458e796e6a671609876f91fa80898c28bc59f991071da6dcb1d1b8fb092c545bbf43028aca954b3b1b548229063544146bf8283ba75c760f60ec4fc0338
+Homepage: https://github.com/jinranh/software-update-center
+Description: Find, install and update desktop applications
+ Browse a curated catalog, verify vendor APT sources, and manage available
+ updates in one place. Preview dependencies before applying changes.
+ Optional desktop reminders use a systemd user timer.
+
