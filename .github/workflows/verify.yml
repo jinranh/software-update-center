@@ -67,3 +67,8 @@ jobs:
         run: |
           printf 'y\n' | sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT \
             /usr/bin/python3 -u tests/integration/partial_sources.py
+
+      - name: Test a downloaded Feishu update with the installed helper
+        run: |
+          sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT \
+            /usr/bin/python3 -u tests/integration/feishu_downloaded.py

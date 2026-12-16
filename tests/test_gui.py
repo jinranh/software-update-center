@@ -195,6 +195,27 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(window.stack.child_get_property(window.stack.get_child_by_name('updates'), 'title'), '更新')
         window.destroy()
 
+    def test_downloaded_feishu_has_a_single_app_update_button(self):
+        from unittest.mock import patch
+        window = app.Window()
+        view = window.catalog
+        view.loaded({'system': ('ubuntu', '22.04', 'amd64'), 'apps': {
+            'feishu': dict(channel='deb', installed='7.72.23-0', version='8.4.23-0',
+                           downloaded='feishu-fixture.deb'),
+        }}, {})
+        row, = window.update_content.get_children()
+        with patch.object(view, 'preview') as preview:
+            button, = [child for child in row.get_children() if isinstance(child, Gtk.Button)]
+            self.assertEqual(button.get_label(), '更新')
+            button.clicked()
+            self.assertEqual(preview.call_args.args[0].id, 'feishu')
+        self.assertEqual(window.batch_checks, {})
+        self.assertIn('7.72.23-0 → 8.4.23-0', [
+            item.get_text() for child in row.get_children() if isinstance(child, Gtk.Box)
+            for item in child.get_children() if isinstance(item, Gtk.Label)
+        ])
+        window.destroy()
+
     def test_empty_search_can_return_to_the_curated_catalog(self):
         window = app.Window()
         view = window.catalog

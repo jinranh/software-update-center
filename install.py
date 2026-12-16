@@ -191,7 +191,7 @@ def upgrade(specs, runner=apt_run, planner=system_plan, installed=target_install
 def official_helper(entrypoint='official_apt.py'):
     installed = Path('/usr/lib/software-update-center')
     files = ('official_apt.py', 'catalog.py', 'check.conf', 'backend.py', 'install.py',
-             'chrome_source.py', 'partial_apt.py')
+             'chrome_source.py', 'partial_apt.py', 'feishu_deb.py')
     for name in files:
         helper_file = installed / name
         try:
@@ -208,10 +208,16 @@ def run_official(args):
     operation, app_id, *extra = args
     app = catalog.APPS[app_id]
     repair = operation == 'repair-apply' and app.id == 'chrome'
+    downloaded = operation == 'apply-downloaded' and app.id == 'feishu'
     if (operation == 'enable' and not extra or
-            (operation == 'apply' or repair) and len(extra) == 1 and re.fullmatch('[0-9a-f]{64}', extra[0])):
-        prompt = ('请在此终端授权停用旧版 Chrome 软件源。' if repair else
-                  '请在此终端授权。APT 下载完成后，如出现安装提示，请核对清单并确认。')
+            (operation == 'apply' or repair) and len(extra) == 1 and re.fullmatch('[0-9a-f]{64}', extra[0])
+            or downloaded and len(extra) == 2 and re.fullmatch('[0-9a-f]{64}', extra[1])):
+        if repair:
+            prompt = '请在此终端授权停用旧版 Chrome 软件源。'
+        elif downloaded:
+            prompt = '飞书安装器会关闭正在运行的飞书。请保存工作后在此终端授权。'
+        else:
+            prompt = '请在此终端授权。APT 下载完成后，如出现安装提示，请核对清单并确认。'
         print(prompt + '\n', flush=True)
         outcome = apt_run(['/usr/bin/sudo', '--', '/usr/bin/python3', '-E', '-s',
                            str(official_helper()), operation, app.id, *extra])
@@ -222,7 +228,7 @@ def run_official(args):
         if repair:
             return dict(code=0, updated=[], failures={}, pending=[],
                         message=lines[-1] if lines else '旧版 Chrome 软件源已备份并停用。')
-        return dict(code=0, updated=[app.name] if operation == 'apply' else [], failures={}, pending=[],
+        return dict(code=0, updated=[] if operation == 'enable' else [app.name], failures={}, pending=[],
                     message='厂商源已启用。' if operation == 'enable' else '已核对安装版本。')
     raise ValueError('未知的官方软件操作。')
 

@@ -487,6 +487,11 @@ def status():
         row = dict(channel=app.channel(*system), installed=installed, version='',
                    official=official_installation(app, installed), error='', uri='')
         output[app.id] = row
+        if app.id == 'feishu' and row['channel'] == 'deb' and installed:
+            from feishu_deb import find_download, installed_package
+            installed, arch, held = installed_package()
+            if installed and not held:
+                row.update(find_download(Path.home(), os.getuid(), installed, arch))
         if not app.can_use_apt(*system, installed=installed):
             continue
         try:
@@ -629,8 +634,12 @@ def apply_reviewed(session, plan, runner, command, review):
                 shutil.copyfileobj(stream, target)
     if review() != plan:
         raise RuntimeError('下载期间 APT 计划已变化。请返回窗口重新审查。')
-    approved = session.archives / 'approved.json'
-    approved.write_text(json.dumps(plan['archives']))
+    install_approved_archives(session.archives, plan['archives'], runner, command)
+
+
+def install_approved_archives(directory, archives, runner, command):
+    approved = directory / 'approved.json'
+    approved.write_text(json.dumps(archives))
     hook = shlex.join(['/usr/bin/python3', '-Es', str(backend.ROOT / 'official_apt.py'),
                        'verify-dpkg', str(approved)])
     outcome = runner([*command, '--no-download', '-o', f'DPkg::Pre-Install-Pkgs::={hook}',
@@ -704,7 +713,15 @@ def main(args):
         return
     operation, product, *extra = args
     app = catalog.APPS[product]
-    if operation == 'repair-plan' and not extra:
+    if product == 'feishu' and operation == 'plan-downloaded' and len(extra) == 1:
+        from feishu_deb import review
+        with workdir() as scratch:
+            print(json.dumps(review(Path.home(), os.getuid(), extra[0], scratch), ensure_ascii=False))
+    elif product == 'feishu' and operation == 'apply-downloaded' and len(extra) == 2:
+        from feishu_deb import apply
+        from install import apt_run
+        apply(*extra, runner=apt_run)
+    elif operation == 'repair-plan' and not extra:
         with workdir() as scratch:
             result = repair_chrome(app, scratch, platform_arch(app))
             print(json.dumps(result, ensure_ascii=False))
@@ -727,7 +744,7 @@ if __name__ == '__main__':
         main(sys.argv[1:])
     except (Exception, KeyboardInterrupt) as error:
         message = str(error) or '操作已取消。'
-        if len(sys.argv) > 1 and sys.argv[1] in ('enable', 'apply', 'repair-apply'):
+        if len(sys.argv) > 1 and sys.argv[1] in ('enable', 'apply', 'repair-apply', 'apply-downloaded'):
             message = ' '.join(message.splitlines())[-2400:]
         print(message, file=sys.stderr)
         sys.exit(1)

@@ -239,8 +239,13 @@ class CatalogView(Gtk.Box):
             status = f'已安装 {installed} · {notice}' if installed else notice
             body.pack_start(label(status, 'catalog-meta'), False, False, 0)
         elif channel == 'deb':
-            status = '已安装 · 更新由厂商提供' if installed else '通过官网安装'
-            body.pack_start(label(status, 'catalog-meta'), False, False, 0)
+            if row.get('downloaded'):
+                status = f'已下载安装包 · {row["version"]}'
+                style = 'catalog-update'
+            else:
+                status = f'已安装 {installed} · 更新由厂商提供' if installed else '通过官网安装'
+                style = 'catalog-meta'
+            body.pack_start(label(status, style), False, False, 0)
         elif channel == 'apt':
             status, style = self.version_status(app, row)
             body.pack_start(label(status, style), False, False, 0)
@@ -273,6 +278,10 @@ class CatalogView(Gtk.Box):
                 bar.pack_start(button, False, False, 0)
             if row.get('official') and button is None:
                 bar.pack_start(action('打开', lambda *_: self.open_app(app)), False, False, 0)
+        elif row.get('downloaded'):
+            button = action('更新', lambda *_: self.preview(app), True)
+            button.set_sensitive(not busy)
+            bar.pack_start(button, False, False, 0)
         elif channel == 'deb' and not installed:
             bar.pack_start(Gtk.LinkButton.new_with_label(app.website, '官方下载'), False, False, 0)
         return card
@@ -310,7 +319,8 @@ class CatalogView(Gtk.Box):
         return '已是最新', 'catalog-latest'
 
     def update_available(self, row):
-        return (bool(row.get('checked') and row.get('installed')) and not row.get('held')
+        return (bool((row.get('checked') or row.get('downloaded')) and row.get('installed'))
+                and not row.get('held')
                 and backend.apt_pkg.version_compare(row['version'], row['installed']) > 0)
 
     def details(self, app, row):
@@ -333,6 +343,8 @@ class CatalogView(Gtk.Box):
                 description.append('本机安装来源未核验。')
         if row.get('checked'):
             description.append(f'厂商最新版本  {row["newest"]}')
+        if row.get('downloaded'):
+            description.append(f'已下载版本  {row["version"]}（飞书客户端下载目录）')
         if app.repo:
             description.extend((f'仓库  {row.get("uri") or app.repo.uri}',
                                 f'套件 / 组件  {app.repo.suite} / {app.repo.component}',
@@ -407,14 +419,20 @@ class CatalogView(Gtk.Box):
     def preview(self, app, reinstall=False):
         if self.loading or self.active or self.checking or self.window.installing or self.window.preparing:
             return
+        row = self.state['apps'][app.id]
+        downloaded = row.get('downloaded')
+        args = ['plan-downloaded', app.id, downloaded] if downloaded else ['plan', app.id]
         self.active = app.id
-        self.message = f'正在单独刷新 {app.publisher} 软件源并核对 APT 候选包……'
+        self.message = ('正在核对飞书客户端已下载的安装包……' if downloaded else
+                        f'正在单独刷新 {app.publisher} 软件源并核对 APT 候选包……')
         self.render()
 
         def work():
             try:
                 plan = json.loads(backend.run(['/usr/bin/python3', str(backend.ROOT / 'official_apt.py'),
-                                               'plan', app.id], timeout=220))
+                                               *args], timeout=220))
+                if downloaded and (plan['previous'], plan['version']) != (row['installed'], row['version']):
+                    raise RuntimeError('飞书版本已变化，请重新检查。')
                 GLib.idle_add(self.confirm_plan, app, plan, reinstall)
             except Exception as error:
                 GLib.idle_add(self.failed_operation, str(error))
@@ -429,22 +447,31 @@ class CatalogView(Gtk.Box):
             self.refresh()
             return False
         verb = '安装' if not previous else '重新安装' if previous == plan['version'] else '更新'
-        self.message = f'{app.name} · 已验证的 APT 候选 {plan["version"]}'
+        downloaded = plan.get('downloaded')
+        if downloaded:
+            self.message = f'{app.name} · 本机已下载 {plan["version"]}'
+        else:
+            self.message = f'{app.name} · 已验证的 APT 候选 {plan["version"]}'
         self.render()
         header = f'{app.publisher} · {app.package}  {previous or "未安装"} → {plan["version"]}\n{plan["source"]}'
-        if previous and not row.get('official'):
+        if downloaded:
+            header += '\n文件来自飞书客户端的本机下载目录。安装时会关闭飞书，请先保存工作。'
+        elif previous and not row.get('official'):
             header += '\n本机同名包的原发布者未核验。继续将使用已核验的官方包替换。'
         if notice := self.support_notice(app):
             header += '\n' + notice
         if backend.PREVIEW:
             header += '\n只读预览。'
         archives = '\n\n'.join(
-            f'{item["package"]} ({item["arch"]})  {item["previous"] or "未安装"} → {item["version"]}\n'
-            f'{item["uri"]}' for item in plan['archives']
+            f'{item["package"]} ({item["arch"]})  {item["previous"] or "未安装"} → {item["version"]}'
+            + ('' if downloaded else f'\n{item["uri"]}') for item in plan['archives']
         )
         if self.confirm(f'审查{verb}与依赖', header, f'授权{verb}' if not backend.PREVIEW else None,
                         archives):
-            self.authorize(app, 'apply', plan_digest(plan))
+            if downloaded:
+                self.authorize(app, 'apply-downloaded', downloaded, plan_digest(plan))
+            else:
+                self.authorize(app, 'apply', plan_digest(plan))
         return False
 
     def confirm(self, title, header, proceed, archives=None):
