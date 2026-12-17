@@ -6,8 +6,11 @@ import os
 from pathlib import Path
 import pwd
 import re
+import shutil
 import stat
 import subprocess
+import tarfile
+import tempfile
 
 import apt_pkg
 import backend
@@ -17,6 +20,8 @@ PACKAGE = 'bytedance-feishu-stable'
 DOWNLOAD_DIR = Path('.config/LarkShell/update/update_downloading')
 DOWNLOAD_NAME = re.compile(r'(?P<checksum>[0-9a-f]{32})-[0-9a-f]{32}(?:-[a-zA-Z0-9_-]+)?\.deb')
 ARCHIVE_NAME = 'feishu-update.deb'
+RESOURCE_MEMBER = 'opt/bytedance/feishu/webcontent/resource.asar'
+RESOURCE_PATH = Path('/') / RESOURCE_MEMBER
 # APT must acquire the staged local file for its dpkg hook to see the file path.
 INSTALL = ['/usr/bin/apt-get', '-o', 'DPkg::Lock::Timeout=180', '--no-remove',
            '--no-install-recommends', '--only-upgrade',
@@ -140,6 +145,64 @@ def review(home, uid, filename, scratch):
     ])
 
 
+def stage_resource(archive, destination):
+    staged = False
+    try:
+        with subprocess.Popen(['/usr/bin/dpkg-deb', '--fsys-tarfile', str(archive)],
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as process:
+            with process.stdout as stream:
+                with tarfile.open(fileobj=stream, mode='r|') as payload:
+                    for member in payload:
+                        if member.name.removeprefix('./') != RESOURCE_MEMBER:
+                            continue
+                        if staged or not member.isfile() or member.size == 0:
+                            raise RuntimeError('飞书安装包中的共享资源条目无效。')
+                        with payload.extractfile(member) as source, destination.open('xb') as target:
+                            shutil.copyfileobj(source, target, length=1024 * 1024)
+                        staged = True
+                with open(os.devnull, 'wb') as discard:
+                    shutil.copyfileobj(stream, discard, length=1024 * 1024)
+            if process.wait():
+                raise RuntimeError('无法读取飞书安装包中的共享资源。')
+    except (OSError, tarfile.TarError) as error:
+        raise RuntimeError('无法读取飞书安装包中的共享资源。') from error
+    return staged
+
+
+def verify_resource(expected, version):
+    from official_apt import local_version, sha256_file
+
+    target = RESOURCE_PATH
+    digest = sha256_file(expected)
+    try:
+        existing = target.lstat()
+    except FileNotFoundError:
+        existing = None
+    if existing is not None:
+        if not stat.S_ISREG(existing.st_mode):
+            raise RuntimeError('飞书已升级，但共享资源路径不是普通文件。')
+        if sha256_file(target) == digest:
+            return '已校验飞书共享资源。'
+    try:
+        with tempfile.NamedTemporaryFile(dir=target.parent, prefix='.resource.asar-', delete=False) as copy:
+            staged = Path(copy.name)
+            try:
+                with expected.open('rb') as source:
+                    shutil.copyfileobj(source, copy, length=1024 * 1024)
+                copy.flush()
+                os.fchmod(copy.fileno(), 0o644)
+                if sha256_file(staged) != digest or local_version(PACKAGE) != version:
+                    raise RuntimeError('飞书版本或共享资源在恢复期间变化。')
+                os.replace(staged, target)
+            finally:
+                staged.unlink(missing_ok=True)
+        if sha256_file(target) != digest:
+            raise RuntimeError('飞书共享资源恢复后校验失败。')
+    except OSError as error:
+        raise RuntimeError('飞书已升级，但无法恢复共享资源。') from error
+    return '已从本次安装包恢复并校验飞书共享资源。'
+
+
 def apply(filename, expected, runner):
     from official_apt import LOCK, install_approved_archives, local_version, plan_digest, workdir
 
@@ -154,8 +217,12 @@ def apply(filename, expected, runner):
         plan = review(Path(account.pw_dir), account.pw_uid, filename, scratch)
         if plan_digest(plan) != expected:
             raise RuntimeError('飞书安装包或已安装版本有变化。请返回窗口重新审查。')
+        resource = scratch / 'resource.asar'
+        has_resource = stage_resource(scratch / ARCHIVE_NAME, resource)
         install_approved_archives(scratch, plan['archives'], runner,
                                   [*INSTALL, 'install', str(scratch / ARCHIVE_NAME)])
         if local_version(PACKAGE) != plan['version']:
             raise RuntimeError('dpkg 未报告所选飞书版本已安装。')
         print(f"已核对飞书安装版本：{plan['version']}", flush=True)
+        print(verify_resource(resource, plan['version']) if has_resource else
+              '本次安装包未包含已知路径的飞书共享资源。', flush=True)

@@ -22,7 +22,7 @@ SOFTWARE_UPDATE_CENTER_PREVIEW=1 /usr/bin/python3 app.py
 | Claude Desktop | Anthropic / `claude-desktop` | 使用 Anthropic 签名 APT 源安装和更新。[系统要求、软件源及指纹](https://support.claude.com/en/articles/10065433-install-claude-desktop) |
 | Visual Studio Code | Microsoft / `code` | 使用 Microsoft 签名 APT 源安装和更新。[软件源说明](https://code.visualstudio.com/docs/setup/linux) · [签名指纹](https://learn.microsoft.com/en-us/linux/packages) |
 | Google Chrome | Google / `google-chrome-stable` | 使用 Google 签名 APT 源安装和更新。Chrome 安装器管理 `google-chrome.sources`。常见的新旧官方源重复配置可在卡片里审查并修复。授权后保留已验证的新源，旧文件会备份并停用。[系统要求](https://support.google.com/chrome/answer/95346) · [签名指纹](https://www.google.com/linuxrepositories/) |
-| 飞书 | 北京飞书科技有限公司 / `bytedance-feishu-stable` | 从官网下载 Linux DEB。飞书客户端完成下载后，在「软件更新」点「检查更新」即可审查新旧版本，授权安装本机已下载的包。[下载](https://www.feishu.cn/download) · [升级说明](https://www.feishu.cn/hc/zh-CN/articles/360043828013) |
+| 飞书 | 北京飞书科技有限公司 / `bytedance-feishu-stable` | 飞书客户端下载 Linux DEB 后，在「软件更新」点「检查更新」并授权安装。安装后校验共享资源，必要时从本次安装包恢复。[下载](https://www.feishu.cn/download) · [升级说明](https://www.feishu.cn/hc/zh-CN/articles/360043828013) |
 | Docker Desktop | Docker / `docker-desktop` | 当前 Ubuntu 安装指南列出 24.04 和 26.04。Desktop 使用官方 DEB 换包，安装指南里的 Docker Engine 仓库用于依赖。[Ubuntu 安装及升级](https://docs.docker.com/desktop/setup/install/linux/ubuntu/) |
 
 渠道复核日期为 2026-11-23。新增产品时，在 [catalog.py](catalog.py) 记录包名、支持平台、官方证据和签名信息。AppStream 仅补充匹配组件 ID 与软件包记录的摘要。dpkg 同名包的版本会标为本机版本，首次通过本工具替换时会在确认框说明原发布者未核实。

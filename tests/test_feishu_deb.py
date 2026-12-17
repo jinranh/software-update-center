@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import official_apt
@@ -17,13 +18,17 @@ class DownloadedFeishuTests(unittest.TestCase):
         self.directory = self.home / '.config/LarkShell/update/update_downloading'
         self.directory.mkdir(parents=True)
 
-    def build(self, version, package='bytedance-feishu-stable', arch='amd64'):
+    def build(self, version, package='bytedance-feishu-stable', arch='amd64', resource=None):
         with tempfile.TemporaryDirectory() as work:
             control = Path(work) / 'DEBIAN'
             control.mkdir()
             (control / 'control').write_text(f'Package: {package}\nVersion: {version}\n'
                                              f'Architecture: {arch}\nMaintainer: Test <test@example.org>\n'
                                              'Description: Inert test package\n')
+            if resource is not None:
+                target = Path(work) / 'opt/bytedance/feishu/webcontent/resource.asar'
+                target.parent.mkdir(parents=True)
+                target.write_bytes(resource)
             archive = self.directory / 'test.deb'
             subprocess.run(['dpkg-deb', '--root-owner-group', '--build', work, str(archive)],
                            check=True, capture_output=True)
@@ -62,3 +67,32 @@ class DownloadedFeishuTests(unittest.TestCase):
             apt.return_value = simulation + 'Inst unrelated (1.0 stable [amd64])\n'
             with official_apt.workdir() as work, self.assertRaisesRegex(RuntimeError, '其他软件包'):
                 review(self.home, os.getuid(), downloaded.name, work)
+
+    def test_upgrade_repairs_a_mismatched_resource_using_the_approved_archive(self):
+        from feishu_deb import apply, review
+
+        original = b'resource from the approved 2.0 archive'
+        download = self.build('2.0', resource=original)
+        account_id = os.getuid() or 65534
+        if os.getuid() == 0:
+            os.chown(download, account_id, -1)
+        installed = self.home / 'resource.asar'
+        simulation = 'Inst bytedance-feishu-stable [1.0] (2.0 local-deb [amd64])\n'
+
+        def install(*args):
+            installed.write_bytes(b'resource from a different version')
+
+        with patch('feishu_deb.installed_package', return_value=('1.0', 'amd64', False)), \
+                patch('feishu_deb.backend.run', return_value=simulation), \
+                patch('feishu_deb.os.geteuid', return_value=0), \
+                patch('feishu_deb.pwd.getpwuid', return_value=SimpleNamespace(
+                    pw_uid=account_id, pw_dir=self.home)), \
+                patch('feishu_deb.RESOURCE_PATH', installed, create=True), \
+                patch('official_apt.LOCK', self.home / 'update.lock'), \
+                patch('official_apt.local_version', return_value='2.0'), \
+                patch('official_apt.install_approved_archives', side_effect=install), \
+                official_apt.workdir() as work:
+            plan = review(self.home, account_id, download.name, work)
+            apply(download.name, official_apt.plan_digest(plan), None)
+
+        self.assertEqual(installed.read_bytes(), original)

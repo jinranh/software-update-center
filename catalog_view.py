@@ -456,6 +456,7 @@ class CatalogView(Gtk.Box):
         header = f'{app.publisher} · {app.package}  {previous or "未安装"} → {plan["version"]}\n{plan["source"]}'
         if downloaded:
             header += '\n文件来自飞书客户端的本机下载目录。安装时会关闭飞书，请先保存工作。'
+            header += '\n安装后会校验飞书共享资源，并在需要时从本次安装包恢复。'
         elif previous and not row.get('official'):
             header += '\n本机同名包的原发布者未核验。继续将使用已核验的官方包替换。'
         if notice := self.support_notice(app):

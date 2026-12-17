@@ -228,6 +228,9 @@ def run_official(args):
         if repair:
             return dict(code=0, updated=[], failures={}, pending=[],
                         message=lines[-1] if lines else '旧版 Chrome 软件源已备份并停用。')
+        if downloaded:
+            return dict(code=0, updated=[app.name], failures={}, pending=[],
+                        message=lines[-1] if lines else '已核对飞书安装版本。')
         return dict(code=0, updated=[] if operation == 'enable' else [app.name], failures={}, pending=[],
                     message='厂商源已启用。' if operation == 'enable' else '已核对安装版本。')
     raise ValueError('未知的官方软件操作。')
