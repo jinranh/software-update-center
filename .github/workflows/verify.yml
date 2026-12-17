@@ -70,5 +70,7 @@ jobs:
 
       - name: Test a downloaded Feishu update with the installed helper
         run: |
+          # The hosted runner may allow writes to /opt for its tool cache.
+          sudo install -d -o root -g root -m 0755 /opt
           sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT \
             /usr/bin/python3 -u tests/integration/feishu_downloaded.py
