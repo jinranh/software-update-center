@@ -285,7 +285,7 @@ def main():
         if result['message']:
             print(result['message'])
         if result['code']:
-            print(f"更新未全部完成（退出码 {result['code']}）。可在软件更新窗口重试。", flush=True)
+            print(f"更新未全部完成（退出码 {result['code']}）。", flush=True)
         if result['updated']:
             title = '部分更新完成' if result['code'] else '更新完成'
             subprocess.run(['/usr/bin/notify-send', '-a', '软件更新', title,

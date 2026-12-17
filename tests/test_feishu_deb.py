@@ -1,3 +1,4 @@
+from contextlib import contextmanager, nullcontext
 import hashlib
 import os
 from pathlib import Path
@@ -69,7 +70,7 @@ class DownloadedFeishuTests(unittest.TestCase):
                 review(self.home, os.getuid(), downloaded.name, work)
 
     def test_upgrade_repairs_a_mismatched_resource_using_the_approved_archive(self):
-        from feishu_deb import apply, review
+        from feishu_deb import apply, installed_resource, review
 
         original = b'resource from the approved 2.0 archive'
         download = self.build('2.0', resource=original)
@@ -82,12 +83,27 @@ class DownloadedFeishuTests(unittest.TestCase):
         def install(*args):
             installed.write_bytes(b'resource from a different version')
 
+        @contextmanager
+        def test_directory():
+            descriptor = os.open(self.home, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                yield descriptor
+            finally:
+                os.close(descriptor)
+
+        def root_owned_resource(*args):
+            digest, _, mode = installed_resource(*args)
+            return digest, 0, mode
+
         with patch('feishu_deb.installed_package', return_value=('1.0', 'amd64', False)), \
                 patch('feishu_deb.backend.run', return_value=simulation), \
                 patch('feishu_deb.os.geteuid', return_value=0), \
                 patch('feishu_deb.pwd.getpwuid', return_value=SimpleNamespace(
                     pw_uid=account_id, pw_dir=self.home)), \
-                patch('feishu_deb.RESOURCE_PATH', installed, create=True), \
+                patch('feishu_deb.RESOURCE_PATH', installed), \
+                patch('feishu_deb.resource_directory', test_directory), \
+                patch('feishu_deb.installed_resource', root_owned_resource), \
+                patch('feishu_deb.apt_pkg.SystemLock', nullcontext), \
                 patch('official_apt.LOCK', self.home / 'update.lock'), \
                 patch('official_apt.local_version', return_value='2.0'), \
                 patch('official_apt.install_approved_archives', side_effect=install), \

@@ -6,11 +6,11 @@ import os
 from pathlib import Path
 import pwd
 import re
+import secrets
 import shutil
 import stat
 import subprocess
 import tarfile
-import tempfile
 
 import apt_pkg
 import backend
@@ -169,37 +169,60 @@ def stage_resource(archive, destination):
     return staged
 
 
-def verify_resource(expected, version):
-    from official_apt import local_version, sha256_file
+@contextmanager
+def resource_directory():
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    with ExitStack() as stack:
+        directory = os.open(RESOURCE_PATH.anchor, flags)
+        stack.callback(os.close, directory)
+        for part in RESOURCE_PATH.parent.parts[1:]:
+            directory = os.open(part, flags, dir_fd=directory)
+            stack.callback(os.close, directory)
+            entry = os.fstat(directory)
+            if entry.st_uid != 0 or entry.st_mode & 0o022:
+                raise RuntimeError('飞书共享资源目录的所有者或写入权限异常。')
+        yield directory
 
-    target = RESOURCE_PATH
-    digest = sha256_file(expected)
+
+def installed_resource(directory, name):
     try:
-        existing = target.lstat()
+        descriptor = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
     except FileNotFoundError:
-        existing = None
-    if existing is not None:
-        if not stat.S_ISREG(existing.st_mode):
-            raise RuntimeError('飞书已升级，但共享资源路径不是普通文件。')
-        if sha256_file(target) == digest:
-            return '已校验飞书共享资源。'
+        return None
+    with os.fdopen(descriptor, 'rb') as stream:
+        entry = os.fstat(descriptor)
+        if not stat.S_ISREG(entry.st_mode):
+            raise RuntimeError('飞书共享资源路径不是普通文件。')
+        digest = hashlib.sha256()
+        for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+            digest.update(chunk)
+        return digest.hexdigest(), entry.st_uid, stat.S_IMODE(entry.st_mode)
+
+
+def verify_resource(expected):
+    from official_apt import sha256_file
+
+    name = RESOURCE_PATH.name
+    desired = (sha256_file(expected), 0, 0o644)
     try:
-        with tempfile.NamedTemporaryFile(dir=target.parent, prefix='.resource.asar-', delete=False) as copy:
-            staged = Path(copy.name)
+        with resource_directory() as directory:
+            if installed_resource(directory, name) == desired:
+                return '已校验飞书共享资源。'
+            staged = f'.resource.asar-{secrets.token_hex(8)}'
+            descriptor = os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                                 0o600, dir_fd=directory)
             try:
-                with expected.open('rb') as source:
+                with os.fdopen(descriptor, 'wb') as copy, expected.open('rb') as source:
                     shutil.copyfileobj(source, copy, length=1024 * 1024)
-                copy.flush()
-                os.fchmod(copy.fileno(), 0o644)
-                if sha256_file(staged) != digest or local_version(PACKAGE) != version:
-                    raise RuntimeError('飞书版本或共享资源在恢复期间变化。')
-                os.replace(staged, target)
-            finally:
-                staged.unlink(missing_ok=True)
-        if sha256_file(target) != digest:
-            raise RuntimeError('飞书共享资源恢复后校验失败。')
+                    os.fchmod(copy.fileno(), 0o644)
+                os.replace(staged, name, src_dir_fd=directory, dst_dir_fd=directory)
+            except BaseException:
+                os.unlink(staged, dir_fd=directory)
+                raise
+            if installed_resource(directory, name) != desired:
+                raise RuntimeError('飞书共享资源恢复后校验失败。')
     except OSError as error:
-        raise RuntimeError('飞书已升级，但无法恢复共享资源。') from error
+        raise RuntimeError('无法安全读取或恢复飞书共享资源。') from error
     return '已从本次安装包恢复并校验飞书共享资源。'
 
 
@@ -221,8 +244,18 @@ def apply(filename, expected, runner):
         has_resource = stage_resource(scratch / ARCHIVE_NAME, resource)
         install_approved_archives(scratch, plan['archives'], runner,
                                   [*INSTALL, 'install', str(scratch / ARCHIVE_NAME)])
-        if local_version(PACKAGE) != plan['version']:
-            raise RuntimeError('dpkg 未报告所选飞书版本已安装。')
-        print(f"已核对飞书安装版本：{plan['version']}", flush=True)
-        print(verify_resource(resource, plan['version']) if has_resource else
-              '本次安装包未包含已知路径的飞书共享资源。', flush=True)
+        version = plan['version']
+        try:
+            with apt_pkg.SystemLock():
+                if local_version(PACKAGE) != version:
+                    raise RuntimeError('dpkg 未报告所选飞书版本已安装。')
+                print(f'已核对飞书安装版本：{version}', flush=True)
+                if has_resource:
+                    try:
+                        print(verify_resource(resource), flush=True)
+                    except RuntimeError as error:
+                        raise RuntimeError(f'飞书 {version} 已安装，共享资源校验或恢复未完成。{error}') from error
+                else:
+                    print('本次安装包未包含已知路径的飞书共享资源。', flush=True)
+        except apt_pkg.Error as error:
+            raise RuntimeError(f'飞书 {version} 的安装命令已完成，暂未取得 APT 锁来校验共享资源。') from error
