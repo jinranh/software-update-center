@@ -11,6 +11,7 @@ import shutil
 import stat
 import subprocess
 import tarfile
+import time
 
 import apt_pkg
 import backend
@@ -22,8 +23,9 @@ DOWNLOAD_NAME = re.compile(r'(?P<checksum>[0-9a-f]{32})-[0-9a-f]{32}(?:-[a-zA-Z0
 ARCHIVE_NAME = 'feishu-update.deb'
 RESOURCE_MEMBER = 'opt/bytedance/feishu/webcontent/resource.asar'
 RESOURCE_PATH = Path('/') / RESOURCE_MEMBER
+LOCK_TIMEOUT = 180
 # APT must acquire the staged local file for its dpkg hook to see the file path.
-INSTALL = ['/usr/bin/apt-get', '-o', 'DPkg::Lock::Timeout=180', '--no-remove',
+INSTALL = ['/usr/bin/apt-get', '-o', f'DPkg::Lock::Timeout={LOCK_TIMEOUT}', '--no-remove',
            '--no-install-recommends', '--only-upgrade',
            '-o', 'Dir::Etc::sourcelist=/dev/null', '-o', 'Dir::Etc::sourceparts=-',
            '-o', 'Dir::Cache::pkgcache=', '-o', 'Dir::Cache::srcpkgcache=']
@@ -226,6 +228,21 @@ def verify_resource(expected):
     return '已从本次安装包恢复并校验飞书共享资源。'
 
 
+@contextmanager
+def resource_system_lock():
+    deadline = time.monotonic() + LOCK_TIMEOUT
+    with ExitStack() as stack:
+        while True:
+            try:
+                stack.enter_context(apt_pkg.SystemLock())
+                break
+            except apt_pkg.Error:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(1)
+        yield
+
+
 def apply(filename, expected, runner):
     from official_apt import LOCK, install_approved_archives, local_version, plan_digest, workdir
 
@@ -246,7 +263,7 @@ def apply(filename, expected, runner):
                                   [*INSTALL, 'install', str(scratch / ARCHIVE_NAME)])
         version = plan['version']
         try:
-            with apt_pkg.SystemLock():
+            with resource_system_lock():
                 if local_version(PACKAGE) != version:
                     raise RuntimeError('dpkg 未报告所选飞书版本已安装。')
                 print(f'已核对飞书安装版本：{version}', flush=True)

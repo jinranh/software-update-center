@@ -112,3 +112,16 @@ class DownloadedFeishuTests(unittest.TestCase):
             apply(download.name, official_apt.plan_digest(plan), None)
 
         self.assertEqual(installed.read_bytes(), original)
+
+    def test_resource_check_retries_a_transient_dpkg_lock(self):
+        from feishu_deb import apt_pkg, resource_system_lock
+
+        @contextmanager
+        def busy():
+            raise apt_pkg.Error('dpkg lock busy')
+            yield
+
+        with patch('feishu_deb.apt_pkg.SystemLock', side_effect=[busy(), nullcontext()]) as lock, \
+                patch('feishu_deb.time.sleep'):
+            with resource_system_lock():
+                self.assertEqual(lock.call_count, 2)
